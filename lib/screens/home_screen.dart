@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../routes/app_routes.dart';
 import '../theme/app_styles.dart';
+import 'detail_screen.dart';
 
 // Main home screen displaying user greeting, meditation sections, and session cards
 class HomeScreen extends StatefulWidget {
@@ -68,6 +69,27 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.pushReplacementNamed(context, AppRoutes.login);
   }
 
+  // Opens DetailScreen for the tapped meditation session and applies updates/deletion
+  Future<void> _openDetail(dynamic rawItem) async {
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => DetailScreen(item: rawItem),
+      ),
+    );
+
+    if (result != null && mounted) {
+      setState(() {
+        if (result['action'] == 'delete') {
+          popularMeditations.remove(rawItem);
+          dailyMeditations.remove(rawItem);
+        } else if (result['action'] == 'update') {
+          rawItem['done'] = result['done'] == true;
+        }
+      });
+    }
+  }
+
   // Builds a card widget for each meditation session
   Widget _buildMeditationCard(dynamic rawItem) {
     final Map<String, dynamic> item = Map<String, dynamic>.from(rawItem as Map);
@@ -78,66 +100,66 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: const Color.fromRGBO(33, 150, 243, 0.12),
-                borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: () => _openDetail(rawItem),
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: const Color.fromRGBO(33, 150, 243, 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.self_improvement,
+                  color: AppStyles.primaryColor,
+                  size: 28,
+                ),
               ),
-              child: const Icon(
-                Icons.self_improvement,
-                color: AppStyles.primaryColor,
-                size: 28,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      decoration: isDone ? TextDecoration.lineThrough : null,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        decoration: isDone ? TextDecoration.lineThrough : null,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '$tag • $duration',
-                    style: AppStyles.subtitleStyle,
-                  ),
-                ],
+                    const SizedBox(height: 4),
+                    Text(
+                      '$tag • $duration',
+                      style: AppStyles.subtitleStyle,
+                    ),
+                  ],
+                ),
               ),
-            ),
-            IconButton(
-              onPressed: () {
-                setState(() {
-                  rawItem['done'] = !isDone;
-                });
-              },
-              icon: Icon(
-                isDone ? Icons.check_circle : Icons.radio_button_unchecked,
-                color: isDone ? Colors.green : Colors.grey,
+              IconButton(
+                onPressed: () {
+                  setState(() {
+                    rawItem['done'] = !isDone;
+                  });
+                },
+                icon: Icon(
+                  isDone ? Icons.check_circle : Icons.radio_button_unchecked,
+                  color: isDone ? Colors.green : Colors.grey,
+                ),
+                tooltip: isDone ? 'Mark as Not Done' : 'Mark as Done',
               ),
-              tooltip: isDone ? 'Mark as Not Done' : 'Mark as Done',
-            ),
-            IconButton(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Customize $title')),
-                );
-              },
-              icon: const Icon(Icons.edit_outlined),
-              tooltip: 'Edit Session',
-            ),
-          ],
+              IconButton(
+                onPressed: () => _openDetail(rawItem),
+                icon: const Icon(Icons.edit_outlined),
+                tooltip: 'View & Edit Session',
+              ),
+            ],
+          ),
         ),
       ),
     );
