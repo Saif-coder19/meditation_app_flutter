@@ -5,7 +5,7 @@ import '../services/local_storage_service.dart';
 import '../theme/app_styles.dart';
 import 'detail_screen.dart';
 
-// Main home screen displaying user greeting, stored notifications/actions, and meditation sessions
+// Main home screen displaying user greeting, stored notifications/actions, settings drawer, and sessions
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -16,6 +16,8 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final LocalStorageService _storageService = LocalStorageService();
   String username = 'Meditator';
+  String? userEmail;
+  String? userCountry;
   String? lastSession;
   List<String> userActions = [];
   List<String> notifications = [];
@@ -62,6 +64,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadUserData() async {
     final prefs = await SharedPreferences.getInstance();
     final savedName = prefs.getString('username');
+    final savedCountryPref = prefs.getString('country');
     final rawProfile = await _storageService.getUserProfile();
     final savedLastSession = await _storageService.getLastSession();
     final savedActions = await _storageService.getUserActions();
@@ -79,8 +82,16 @@ class _HomeScreenState extends State<HomeScreen> {
         ? savedName
         : (savedProfile?['username']?.toString() ?? 'Meditator');
 
+    final resolvedEmail = savedProfile?['email']?.toString();
+    final resolvedCountry =
+        savedProfile?['country']?.toString() ?? savedCountryPref;
+
     await _storageService.saveUserProfile({
       'username': resolvedName,
+      if (resolvedEmail != null && resolvedEmail.isNotEmpty)
+        'email': resolvedEmail,
+      if (resolvedCountry != null && resolvedCountry.isNotEmpty)
+        'country': resolvedCountry,
       'platform': 'Flutter',
       'focusArea': 'Daily Mindfulness',
     });
@@ -89,6 +100,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
     setState(() {
       username = resolvedName;
+      userEmail = resolvedEmail;
+      userCountry = resolvedCountry;
       lastSession = savedLastSession;
       userActions = savedActions;
       notifications = savedNotifications;
@@ -105,9 +118,34 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  // Navigates back to the Login screen
-  void _logout() {
+  // Clears stored user data and navigates back to the Login screen
+  Future<void> _handleLogout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('username');
+    await prefs.remove('email');
+    await prefs.remove('password');
+    await prefs.remove('country');
+    await prefs.remove('userProfile');
+
+    if (!mounted) return;
     Navigator.pushReplacementNamed(context, AppRoutes.login);
+  }
+
+  // Shows a simple modal dialog for menu items
+  void _showInfoDialog(String title, String body) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
   }
 
   // Opens DetailScreen, records action, and applies updates or deletion
@@ -232,7 +270,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Builds the main layout with conditional rendering for stored data
+  // Builds the main layout with settings drawer and conditional rendering for stored data
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -240,11 +278,118 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('Find your perfect meditation'),
         actions: [
           IconButton(
-            onPressed: _logout,
+            onPressed: _handleLogout,
             icon: const Icon(Icons.logout),
             tooltip: 'Logout',
           ),
         ],
+      ),
+      drawer: Drawer(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            DrawerHeader(
+              decoration: const BoxDecoration(color: AppStyles.primaryColor),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  const Icon(
+                    Icons.self_improvement,
+                    color: Colors.white,
+                    size: 36,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Hello, $username!',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  if (userCountry != null && userCountry!.isNotEmpty)
+                    Text(
+                      'Country: $userCountry',
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                ],
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: const Text('User Information'),
+              onTap: () async {
+                Navigator.pop(context);
+                await _recordAction('Viewed User Information');
+                if (!mounted) return;
+                _showInfoDialog(
+                  'User Information',
+                  'Username: $username\n'
+                      'Email: ${userEmail ?? 'Not set'}\n'
+                      'Country: ${userCountry ?? 'Not set'}',
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.settings_outlined),
+              title: const Text('Account Settings'),
+              onTap: () async {
+                Navigator.pop(context);
+                await _recordAction('Opened Account Settings');
+                if (!mounted) return;
+                _showInfoDialog(
+                  'Account Settings',
+                  'Focus Area: Daily Mindfulness\n'
+                      'Local Storage: SharedPreferences active',
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.notifications_outlined),
+              title: const Text('Notifications'),
+              onTap: () async {
+                Navigator.pop(context);
+                await _storageService
+                    .saveNotification('Reminder: Take a mindful break');
+                final updatedNotifications =
+                    await _storageService.getNotifications();
+                await _recordAction('Added meditation reminder');
+                if (!mounted) return;
+                setState(() {
+                  notifications = updatedNotifications;
+                });
+                _showInfoDialog(
+                  'Notifications',
+                  'A new daily meditation reminder has been saved.',
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: const Text('About'),
+              onTap: () async {
+                Navigator.pop(context);
+                await _recordAction('Viewed About');
+                if (!mounted) return;
+                _showInfoDialog(
+                  'About Meditation App',
+                  'A Flutter mindfulness and meditation tracking app built with local persistence and REST API integration.',
+                );
+              },
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.logout, color: AppStyles.errorColor),
+              title: const Text('Logout'),
+              onTap: () async {
+                Navigator.pop(context);
+                await _handleLogout();
+              },
+            ),
+          ],
+        ),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(AppStyles.screenPadding),
