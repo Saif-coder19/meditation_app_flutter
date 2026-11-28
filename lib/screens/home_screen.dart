@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../routes/app_routes.dart';
+import '../services/local_storage_service.dart';
 import '../theme/app_styles.dart';
 import 'detail_screen.dart';
 
@@ -13,7 +14,9 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final LocalStorageService _storageService = LocalStorageService();
   String username = 'Meditator';
+  String? lastSession;
 
   // Popular meditation sessions list
   final List<dynamic> popularMeditations = [
@@ -50,18 +53,35 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _loadUsername();
+    _loadUserData();
   }
 
-  // Loads the saved username from SharedPreferences
-  Future<void> _loadUsername() async {
+  // Loads username, persisted user profile, and last opened session from local storage
+  Future<void> _loadUserData() async {
     final prefs = await SharedPreferences.getInstance();
     final savedName = prefs.getString('username');
-    if (savedName != null && savedName.isNotEmpty && mounted) {
-      setState(() {
-        username = savedName;
-      });
-    }
+    final rawProfile = await _storageService.getUserProfile();
+    final savedLastSession = await _storageService.getLastSession();
+
+    final Map<String, dynamic>? savedProfile =
+        rawProfile is Map ? Map<String, dynamic>.from(rawProfile) : null;
+
+    final resolvedName = (savedName != null && savedName.isNotEmpty)
+        ? savedName
+        : (savedProfile?['username']?.toString() ?? 'Meditator');
+
+    await _storageService.saveUserProfile({
+      'username': resolvedName,
+      'platform': 'Flutter',
+      'focusArea': 'Daily Mindfulness',
+    });
+
+    if (!mounted) return;
+
+    setState(() {
+      username = resolvedName;
+      lastSession = savedLastSession;
+    });
   }
 
   // Navigates back to the Login screen
@@ -69,26 +89,35 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.pushReplacementNamed(context, AppRoutes.login);
   }
 
-  // Opens DetailScreen for the tapped meditation session and applies updates/deletion
-  Future<void> _openDetail(dynamic rawItem) async {
-    final result = await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => DetailScreen(item: rawItem),
-      ),
-    );
+  // Saves selected session title and opens DetailScreen, then applies updates or deletion
+ Future<void> _openDetail(dynamic rawItem) async {
+  final Map<String, dynamic> itemMap =
+      Map<String, dynamic>.from(rawItem as Map);
+  final String sessionTitle = itemMap['title'].toString();
 
-    if (result != null && mounted) {
-      setState(() {
-        if (result['action'] == 'delete') {
-          popularMeditations.remove(rawItem);
-          dailyMeditations.remove(rawItem);
-        } else if (result['action'] == 'update') {
-          rawItem['done'] = result['done'] == true;
-        }
-      });
+  await _storageService.saveLastSession(sessionTitle);
+
+  if (!mounted) return;
+
+  final result = await Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (context) => DetailScreen(item: rawItem),
+    ),
+  );
+
+  if (result == null || !mounted || result is! Map) return;
+
+  setState(() {
+    lastSession = sessionTitle;
+    if (result['action'] == 'delete') {
+      popularMeditations.remove(rawItem);
+      dailyMeditations.remove(rawItem);
+    } else if (result['action'] == 'update') {
+      rawItem['done'] = result['done'] == true;
     }
-  }
+  });
+}
 
   // Builds a card widget for each meditation session
   Widget _buildMeditationCard(dynamic rawItem) {
@@ -165,7 +194,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Builds the main layout with welcome header and meditation sections
+  // Builds the main layout with welcome header, last session indicator, and meditation sections
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -190,6 +219,13 @@ class _HomeScreenState extends State<HomeScreen> {
               'Explore sessions and track your daily practice.',
               style: AppStyles.subtitleStyle,
             ),
+            if (lastSession != null && lastSession!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Last session: $lastSession',
+                style: AppStyles.subtitleStyle,
+              ),
+            ],
             const SizedBox(height: 20),
             const Text(
               'Popular Meditations',
