@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../notifications_screen.dart';
 import '../personal_info_screen.dart';
 import '../routes/app_routes.dart';
 import '../services/local_storage_service.dart';
@@ -352,19 +353,14 @@ class _HomeScreenState extends State<HomeScreen> {
               title: const Text('Notifications'),
               onTap: () async {
                 Navigator.pop(context);
-                await _storageService
-                    .saveNotification('Reminder: Take a mindful break');
-                final updatedNotifications =
-                    await _storageService.getNotifications();
-                await _recordAction('Added meditation reminder');
-                if (!mounted) return;
-                setState(() {
-                  notifications = updatedNotifications;
-                });
-                _showInfoDialog(
-                  'Notifications',
-                  'A new daily meditation reminder has been saved.',
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const NotificationsScreen(),
+                  ),
                 );
+                if (!mounted) return;
+                await _loadUserData();
               },
             ),
             ListTile(
