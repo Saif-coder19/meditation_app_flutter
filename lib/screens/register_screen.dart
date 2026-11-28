@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../country_list.dart';
 import '../routes/app_routes.dart';
+import '../services/local_storage_service.dart';
 import '../theme/app_styles.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -14,9 +16,34 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final TextEditingController usernameController = TextEditingController();
   final TextEditingController emailController = TextEditingController();
   final TextEditingController passwordController = TextEditingController();
+  final LocalStorageService _storageService = LocalStorageService();
+
+  List<String> countries = [];
+  String? selectedCountry;
+  bool isLoadingCountries = true;
 
   String? errorMessage;
   bool isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCountries();
+  }
+
+  Future<void> _loadCountries() async {
+    final fetchedCountries = await fetchCountries();
+    if (!mounted) return;
+
+    setState(() {
+      countries = fetchedCountries;
+      if (countries.isNotEmpty) {
+        selectedCountry =
+            countries.contains('Jordan') ? 'Jordan' : countries.first;
+      }
+      isLoadingCountries = false;
+    });
+  }
 
   @override
   void dispose() {
@@ -46,9 +73,24 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   Future<void> saveUserData() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.setString('username', usernameController.text.trim());
-    await prefs.setString('email', emailController.text.trim());
-    await prefs.setString('password', passwordController.text.trim());
+    final username = usernameController.text.trim();
+    final email = emailController.text.trim();
+    final password = passwordController.text.trim();
+    final country = selectedCountry ?? 'Jordan';
+
+    await prefs.setString('username', username);
+    await prefs.setString('email', email);
+    await prefs.setString('password', password);
+    await prefs.setString('country', country);
+
+    await _storageService.saveUserProfile({
+      'username': username,
+      'email': email,
+      'country': country,
+    });
+    await _storageService.saveUserAction(
+      'Registered account for $username ($country)',
+    );
   }
 
   Future<void> _handleSignUp() async {
@@ -115,6 +157,33 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   Icons.lock_outline,
                 ),
               ),
+              const SizedBox(height: AppStyles.fieldSpacing),
+              if (isLoadingCountries)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else
+                DropdownButtonFormField(
+                  value: selectedCountry,
+                  decoration: AppStyles.inputDecoration(
+                    'Select your country',
+                    Icons.public,
+                  ),
+                  items: countries
+                      .map(
+                        (country) => DropdownMenuItem(
+                          value: country,
+                          child: Text(country),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    setState(() {
+                      selectedCountry = value?.toString();
+                    });
+                  },
+                ),
               if (errorMessage != null) ...[
                 const SizedBox(height: 10),
                 Text(
