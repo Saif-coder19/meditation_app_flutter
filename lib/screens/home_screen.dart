@@ -5,7 +5,7 @@ import '../services/local_storage_service.dart';
 import '../theme/app_styles.dart';
 import 'detail_screen.dart';
 
-// Main home screen displaying user greeting, meditation sections, and session cards
+// Main home screen displaying user greeting, stored notifications/actions, and meditation sessions
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -17,6 +17,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final LocalStorageService _storageService = LocalStorageService();
   String username = 'Meditator';
   String? lastSession;
+  List<String> userActions = [];
+  List<String> notifications = [];
 
   // Popular meditation sessions list
   final List<dynamic> popularMeditations = [
@@ -56,12 +58,19 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadUserData();
   }
 
-  // Loads username, persisted user profile, and last opened session from local storage
+  // Loads profile, last session, user actions, and notifications from local storage
   Future<void> _loadUserData() async {
     final prefs = await SharedPreferences.getInstance();
     final savedName = prefs.getString('username');
     final rawProfile = await _storageService.getUserProfile();
     final savedLastSession = await _storageService.getLastSession();
+    final savedActions = await _storageService.getUserActions();
+    var savedNotifications = await _storageService.getNotifications();
+
+    if (savedNotifications.isEmpty) {
+      await _storageService.saveNotification('Time for your daily meditation');
+      savedNotifications = await _storageService.getNotifications();
+    }
 
     final Map<String, dynamic>? savedProfile =
         rawProfile is Map ? Map<String, dynamic>.from(rawProfile) : null;
@@ -81,6 +90,18 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       username = resolvedName;
       lastSession = savedLastSession;
+      userActions = savedActions;
+      notifications = savedNotifications;
+    });
+  }
+
+  // Logs action to local storage and refreshes displayed actions
+  Future<void> _recordAction(String actionText) async {
+    await _storageService.saveUserAction(actionText);
+    final updatedActions = await _storageService.getUserActions();
+    if (!mounted) return;
+    setState(() {
+      userActions = updatedActions;
     });
   }
 
@@ -89,35 +110,48 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.pushReplacementNamed(context, AppRoutes.login);
   }
 
-  // Saves selected session title and opens DetailScreen, then applies updates or deletion
- Future<void> _openDetail(dynamic rawItem) async {
-  final Map<String, dynamic> itemMap =
-      Map<String, dynamic>.from(rawItem as Map);
-  final String sessionTitle = itemMap['title'].toString();
+  // Opens DetailScreen, records action, and applies updates or deletion
+  Future<void> _openDetail(dynamic rawItem) async {
+    final Map<String, dynamic> itemMap =
+        Map<String, dynamic>.from(rawItem as Map);
+    final String sessionTitle = itemMap['title'].toString();
 
-  await _storageService.saveLastSession(sessionTitle);
+    await _storageService.saveLastSession(sessionTitle);
+    await _recordAction('Opened "$sessionTitle"');
 
-  if (!mounted) return;
+    if (!mounted) return;
 
-  final result = await Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => DetailScreen(item: rawItem),
-    ),
-  );
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => DetailScreen(item: rawItem),
+      ),
+    );
 
-  if (result == null || !mounted || result is! Map) return;
-
-  setState(() {
-    lastSession = sessionTitle;
-    if (result['action'] == 'delete') {
-      popularMeditations.remove(rawItem);
-      dailyMeditations.remove(rawItem);
-    } else if (result['action'] == 'update') {
-      rawItem['done'] = result['done'] == true;
+    if (result == null || !mounted || result is! Map) {
+      setState(() {
+        lastSession = sessionTitle;
+      });
+      return;
     }
-  });
-}
+
+    setState(() {
+      lastSession = sessionTitle;
+      if (result['action'] == 'delete') {
+        popularMeditations.remove(rawItem);
+        dailyMeditations.remove(rawItem);
+      } else if (result['action'] == 'update') {
+        rawItem['done'] = result['done'] == true;
+      }
+    });
+
+    if (result['action'] == 'delete') {
+      await _recordAction('Deleted "$sessionTitle"');
+    } else if (result['action'] == 'update') {
+      final status = result['done'] == true ? 'Completed' : 'Unmarked';
+      await _recordAction('$status "$sessionTitle"');
+    }
+  }
 
   // Builds a card widget for each meditation session
   Widget _buildMeditationCard(dynamic rawItem) {
@@ -171,10 +205,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               IconButton(
-                onPressed: () {
+                onPressed: () async {
+                  final nextDone = !isDone;
                   setState(() {
-                    rawItem['done'] = !isDone;
+                    rawItem['done'] = nextDone;
                   });
+                  await _recordAction(
+                    nextDone ? 'Completed "$title"' : 'Unmarked "$title"',
+                  );
                 },
                 icon: Icon(
                   isDone ? Icons.check_circle : Icons.radio_button_unchecked,
@@ -194,7 +232,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Builds the main layout with welcome header, last session indicator, and meditation sections
+  // Builds the main layout with conditional rendering for stored data
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -225,6 +263,28 @@ class _HomeScreenState extends State<HomeScreen> {
                 'Last session: $lastSession',
                 style: AppStyles.subtitleStyle,
               ),
+            ],
+            if (notifications.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              const Text(
+                'Notifications',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              ...notifications.map(
+                (note) => Text('• $note', style: AppStyles.subtitleStyle),
+              ),
+            ],
+            if (userActions.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              const Text(
+                'Recent Actions',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              ...userActions.reversed.take(3).map(
+                    (act) => Text('• $act', style: AppStyles.subtitleStyle),
+                  ),
             ],
             const SizedBox(height: 20),
             const Text(
