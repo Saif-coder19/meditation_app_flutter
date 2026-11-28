@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../personal_info_screen.dart';
 import '../routes/app_routes.dart';
 import '../services/local_storage_service.dart';
 import '../theme/app_styles.dart';
@@ -318,18 +319,18 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.person_outline),
-              title: const Text('User Information'),
+              leading: const Icon(Icons.person),
+              title: const Text('Personal Info'),
               onTap: () async {
                 Navigator.pop(context);
-                await _recordAction('Viewed User Information');
-                if (!mounted) return;
-                _showInfoDialog(
-                  'User Information',
-                  'Username: $username\n'
-                      'Email: ${userEmail ?? 'Not set'}\n'
-                      'Country: ${userCountry ?? 'Not set'}',
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const PersonalInfoScreen(),
+                  ),
                 );
+                if (!mounted) return;
+                await _loadUserData();
               },
             ),
             ListTile(
